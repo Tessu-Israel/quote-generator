@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>QuoteSpark — Upgraded</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Feather icons -->
+  <script src="https://unpkg.com/feather-icons"></script>
+
+  <!-- tsParticles -->
+  <script src="https://cdn.jsdelivr.net/npm/tsparticles@2.11.1/tsparticles.bundle.min.js"></script>
+
+  <style>
+    .quote-enter { opacity: 0; transform: translateY(8px); }
+    .quote-enter-active { opacity: 1; transform: translateY(0); transition: opacity 380ms, transform 380ms; }
+    .quote-exit { opacity: 1; transform: translateY(0); }
+    .quote-exit-active { opacity: 0; transform: translateY(-8px); transition: opacity 260ms, transform 260ms; }
+
+    #tsparticles {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center px-4 transition-colors duration-500">
+
+  <!-- Particle background -->
+  <div id="tsparticles"></div>
+
+  <!-- Main card -->
+  <main class="relative z-10 w-full max-w-xl">
+    <div class="bg-gradient-to-br from-slate-800/80 to-slate-900/80 dark:from-slate-800/80 dark:to-slate-900/80 backdrop-blur-md border border-slate-700/40 rounded-2xl p-8 shadow-xl">
+      <header class="flex items-start justify-between gap-4 mb-6">
+        <div>
+          <h1 class="text-2xl font-extrabold tracking-tight">✨ QuoteSpark</h1>
+          <p class="text-slate-400 text-sm mt-1">Live inspiration — save & share</p>
+        </div>
+        <div class="flex gap-2">
+          <button id="themeBtn" class="p-2 rounded-lg border border-slate-700 hover:bg-slate-800" title="Toggle Theme">
+            <i data-feather="moon"></i>
+          </button>
+          <button id="favViewBtn" class="p-2 rounded-lg border border-slate-700 hover:bg-slate-800" title="View Favorites">
+            <i data-feather="heart"></i>
+          </button>
+        </div>
+      </header>
+
+      <section id="quoteCard" class="min-h-[140px] flex flex-col justify-center">
+        <blockquote id="text" class="text-lg leading-relaxed">Loading...</blockquote>
+        <figcaption id="author" class="mt-4 text-sm text-slate-400 text-right">—</figcaption>
+      </section>
+
+      <footer class="mt-6 flex items-center justify-between gap-4">
+        <div class="flex gap-2">
+          <button id="newBtn" class="px-3 py-2 rounded-lg bg-emerald-500/90 hover:bg-emerald-500 active:scale-95 text-slate-900 font-semibold shadow">New</button>
+          <button id="copyBtn" class="px-3 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-sm">Copy</button>
+          <button id="tweetBtn" class="px-3 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-sm">Tweet</button>
+          <button id="favBtn" class="px-3 py-2 rounded-lg border border-slate-700 hover:bg-slate-800 text-sm">❤️ Save</button>
+        </div>
+      </footer>
+    </div>
+  </main>
+
+  <!-- Favorites Modal -->
+  <div id="favModal" class="fixed inset-0 bg-black/60 flex items-center justify-center hidden z-50">
+    <div class="bg-slate-900 text-slate-100 rounded-lg p-6 w-full max-w-lg max-h-[80vh] overflow-y-auto">
+      <div class="flex justify-between items-center mb-4">
+        <h2 class="text-xl font-bold">Saved Favorites</h2>
+        <button id="closeFav" class="p-2 hover:bg-slate-800 rounded-lg">
+          <i data-feather="x"></i>
+        </button>
+      </div>
+      <div id="favList" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <script>
+    feather.replace();
+
+    const API = "https://api.quotable.io/random";
+    const textEl = document.getElementById("text");
+    const authorEl = document.getElementById("author");
+    const newBtn = document.getElementById("newBtn");
+    const copyBtn = document.getElementById("copyBtn");
+    const tweetBtn = document.getElementById("tweetBtn");
+    const favBtn = document.getElementById("favBtn");
+    const themeBtn = document.getElementById("themeBtn");
+    const favViewBtn = document.getElementById("favViewBtn");
+    const favModal = document.getElementById("favModal");
+    const favList = document.getElementById("favList");
+    const closeFav = document.getElementById("closeFav");
+
+    let favorites = JSON.parse(localStorage.getItem("quoteFavorites") || "[]");
+    let isAnimating = false;
+
+    // Theme handling
+    const theme = localStorage.getItem("theme") || "dark";
+    if (theme === "light") document.body.classList.replace("bg-slate-900", "bg-slate-100");
+    if (theme === "light") document.body.classList.replace("text-slate-100", "text-slate-900");
+    if (theme === "light") document.body.classList.add("light");
+    updateParticles(theme);
+
+    themeBtn.addEventListener("click", () => {
+      document.body.classList.toggle("light");
+      const isLight = document.body.classList.contains("light");
+      localStorage.setItem("theme", isLight ? "light" : "dark");
+      document.body.classList.toggle("bg-slate-900", !isLight);
+      document.body.classList.toggle("text-slate-100", !isLight);
+      document.body.classList.toggle("bg-slate-100", isLight);
+      document.body.classList.toggle("text-slate-900", isLight);
+      updateParticles(isLight ? "light" : "dark");
+    });
+
+    // Fetch new quote
+    async function fetchQuote() {
+      setQuote("Loading...", "");
+      try {
+        const res = await fetch(API);
+        const data = await res.json();
+        animateQuote(data.content, data.author);
+      } catch {
+        animateQuote("Could not load quote.", "—");
+      }
+    }
+
+    function setQuote(q, a) {
+      textEl.textContent = q;
+      authorEl.textContent = a ? `— ${a}` : "";
+    }
+
+    function animateQuote(q, a) {
+      if (isAnimating) return;
+      isAnimating = true;
+      textEl.classList.add("quote-exit-active");
+      authorEl.classList.add("quote-exit-active");
+      setTimeout(() => {
+        setQuote(q, a);
+        textEl.classList.remove("quote-exit-active");
+        authorEl.classList.remove("quote-exit-active");
+        textEl.classList.add("quote-enter");
+        authorEl.classList.add("quote-enter");
+        void textEl.offsetWidth;
+        textEl.classList.add("quote-enter-active");
+        authorEl.classList.add("quote-enter-active");
+        setTimeout(() => {
+          textEl.classList.remove("quote-enter", "quote-enter-active");
+          authorEl.classList.remove("quote-enter", "quote-enter-active");
+          isAnimating = false;
+        }, 400);
+      }, 260);
+    }
+
+    // Copy
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(`${textEl.textContent} ${authorEl.textContent}`);
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => copyBtn.textContent = "Copy", 1200);
+      } catch {}
+    });
+
+    // Tweet
+    tweetBtn.addEventListener("click", () => {
+      const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(textEl.textContent + " " + authorEl.textContent)}`;
+      window.open(url, "_blank");
+    });
+
+    // Save favorite
+    favBtn.addEventListener("click", () => {
+      const quote = { text: textEl.textContent, author: authorEl.textContent };
+      favorites.push(quote);
+      localStorage.setItem("quoteFavorites", JSON.stringify(favorites));
+      favBtn.textContent = "Saved!";
+      setTimeout(() => favBtn.textContent = "❤️ Save", 1200);
+    });
+
+    // View favorites
+    favViewBtn.addEventListener("click", () => {
+      favList.innerHTML = favorites.map((f, i) => `
+        <div class="p-3 border border-slate-700 rounded-lg flex justify-between items-start gap-4">
+          <div>
+            <p class="text-sm">${f.text}</p>
+            <p class="text-xs text-slate-400">${f.author}</p>
+          </div>
+          <button onclick="removeFav(${i})" class="text-red-500 hover:text-red-400"><i data-feather="trash-2"></i></button>
+        </div>
+      `).join("");
+      feather.replace();
+      favModal.classList.remove("hidden");
+    });
+
+    closeFav.addEventListener("click", () => favModal.classList.add("hidden"));
+
+    window.removeFav = function(index) {
+      favorites.splice(index, 1);
+      localStorage.setItem("quoteFavorites", JSON.stringify(favorites));
+      favViewBtn.click();
+    }
+
+    // Keyboard shortcut: Space → New
+    window.addEventListener("keydown", e => {
+      if (e.code === "Space" && !["INPUT","TEXTAREA"].includes(document.activeElement.tagName)) {
+        e.preventDefault();
+        fetchQuote();
+      }
+    });
+
+    // Particles
+    function updateParticles(themeMode) {
+      const lightColors = ["#222222", "#555555", "#999999"];
+      const darkColors = ["#ffffff", "#aac4ff", "#ffd6a5"];
+      tsParticles.load("tsparticles", {
+        fullScreen: { enable: false },
+        particles: {
+          number: { value: 30, density: { enable: true, area: 800 } },
+          color: { value: themeMode === "light" ? lightColors : darkColors },
+          opacity: { value: 0.06 },
+          size: { value: { min: 1, max: 4 } },
+          move: { enable: true, speed: 0.6 },
+          links: { enable: true, distance: 120, color: themeMode === "light" ? "#222" : "#fff", opacity: 0.03, width: 1 }
+        },
+        detectRetina: true
+      });
+    }
+
+    // Init
+    fetchQuote();
+  </script>
+</body>
+</html>
